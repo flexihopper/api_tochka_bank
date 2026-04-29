@@ -1,4 +1,5 @@
 from typing import Any, Dict, Optional, Union
+from decimal import Decimal
 
 import aiohttp
 import jwt
@@ -29,7 +30,7 @@ class TochkaAPIClient:
         "n": "rwm77av7GIttq-JF1itEgLCGEZW_zz16RlUQVYlLbJtyRSu61fCec_rroP6PxjXU2uLzUOaGaLgAPeUZAJrGuVp9nryKgbZceHckdHDYgJd9TsdJ1MYUsXaOb9joN9vmsCscBx1lwSlFQyNQsHUsrjuDk-opf6RCuazRQ9gkoDCX70HV8WBMFoVm-YWQKJHZEaIQxg_DU4gMFyKRkDGKsYKA0POL-UgWA1qkg6nHY5BOMKaqxbc5ky87muWB5nNk4mfmsckyFv9j1gBiXLKekA_y4UwG2o1pbOLpJS3bP_c95rm4M9ZBmGXqfOQhbjz8z-s9C11i-jmOQ2ByohS-ST3E5sqBzIsxxrxyQDTw--bZNhzpbciyYW4GfkkqyeYoOPd_84jPTBDKQXssvj8ZOj2XboS77tvEO1n1WlwUzh8HPCJod5_fEgSXuozpJtOggXBv0C2ps7yXlDZf-7Jar0UYc_NJEHJF-xShlqd6Q3sVL02PhSCM-ibn9DN9BKmD",
     }
 
-    def __init__(self, client_id: str, client_secret: str, sandbox: bool = False):
+    def __init__(self, client_id: str, client_secret: str = "", sandbox: bool = False):
         self.client_id = client_id
         self.client_secret = client_secret
         self.base_url = self._SANDBOX_URL if sandbox else self._PROD_URL
@@ -447,6 +448,78 @@ class TochkaAPIClient:
             return await self._client._request(
                 "POST", "/payment/v1.0/order", json_data=data
             )
+
+        async def create_internal_transfer(
+            self,
+            from_account: str,
+            to_account: str,
+            amount: Union[float, Decimal],
+            purpose: str,
+            recipient_name: str,
+            recipient_inn: str,
+            bank_code: str,
+        ) -> Dict[str, Any]:
+            """
+            Создать платеж для перевода между своими счетами (на подпись).
+            """
+            from datetime import datetime
+
+            data = {
+                "Data": {
+                    "accountCode": from_account,
+                    "bankCode": bank_code,
+                    "counterpartyBankBic": bank_code,
+                    "counterpartyAccountNumber": to_account,
+                    "counterpartyName": recipient_name,
+                    "counterpartyINN": recipient_inn,
+                    "paymentAmount": str(amount),
+                    "paymentDate": datetime.now().strftime("%Y-%m-%d"),
+                    "paymentPurpose": f"{purpose}. НДС не облагается.",
+                }
+            }
+            return await self.create_payment_for_sign(data)
+
+        async def create_external_transfer(
+            self,
+            from_account: str,
+            sender_bank_code: str,
+            to_account: str,
+            amount: Union[float, Decimal],
+            purpose: str,
+            recipient_name: str,
+            recipient_inn: str,
+            recipient_kpp: str,
+            recipient_bic: str,
+            recipient_corr_account: str,
+            payer_inn: Optional[str] = None,
+            payer_kpp: Optional[str] = None,
+            tax_info: str = "НДС не облагается.",
+        ) -> Dict[str, Any]:
+            """
+            Создать платеж для перевода контрагенту в другой банк (на подпись).
+            """
+            from datetime import datetime
+
+            payload_data = {
+                "accountCode": from_account,
+                "bankCode": sender_bank_code,
+                "counterpartyBankBic": recipient_bic,
+                "counterpartyAccountNumber": to_account,
+                "counterpartyBankCorrAccount": recipient_corr_account,
+                "counterpartyName": recipient_name,
+                "counterpartyINN": recipient_inn,
+                "counterpartyKPP": recipient_kpp,
+                "paymentAmount": str(amount),
+                "paymentDate": datetime.now().strftime("%Y-%m-%d"),
+                "paymentPurpose": f"{purpose} {tax_info}".strip(),
+            }
+            if payer_inn:
+                payload_data["payerINN"] = payer_inn
+            if payer_kpp:
+                payload_data["payerKPP"] = payer_kpp
+
+            data = {"Data": payload_data}
+            return await self.create_payment_for_sign(data)
 
         async def get_payment_status(self, requestId: str) -> Dict[str, Any]:
             """Получить статус платежа."""
